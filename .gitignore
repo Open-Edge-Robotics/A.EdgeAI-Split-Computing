@@ -198,3 +198,12 @@ Icon
 Network Trash Folder
 Temporary Items
 .apdisk
+
+# Local datasets, model weights, logs and replay packets
+/runs/
+/data/
+*.pt
+*.pth
+*.onnx
+*.pkl
+*.safetensors
