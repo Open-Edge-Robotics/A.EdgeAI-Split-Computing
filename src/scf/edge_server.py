@@ -28,6 +28,7 @@ from scf.policy import POLICIES
 
 PROBE_MAX, PROBE_S, PROBE_EVERY = 2 << 20, 0.030, 2.0
 PROBE_TAIL_MIN = 384 << 10  # timed part of a probe at least this big: a small transfer after idle reads low
+ASSETS = {"index.html": "text/html", "style.css": "text/css", "app.js": "text/javascript"}
 EXPORTS = ("requests.csv", "decisions.jsonl", "windows.jsonl", "agent.jsonl")
 
 
@@ -383,7 +384,11 @@ class EdgeServer:
             if method == "GET" and path == "/api/v1/stream":
                 await self._stream(writer)
                 return
-            if method == "GET" and path.startswith("/api/v1/export/"):
+            asset = "index.html" if path == "/" else path[1:]
+            if method == "GET" and asset in ASSETS:
+                data = (Path(__file__).parent / "ui" / asset).read_bytes()
+                ctype = ASSETS[asset] + "; charset=utf-8"
+            elif method == "GET" and path.startswith("/api/v1/export/"):
                 name = path.rsplit("/", 1)[1]
                 f = (Path(self.out) / name) if name in EXPORTS else None
                 if f is None or not f.exists():

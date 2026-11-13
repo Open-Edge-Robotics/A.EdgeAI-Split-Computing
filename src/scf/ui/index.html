@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>분할실행 운용</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <h1 class="dashboard-title">분할실행 운용</h1>
+  <div class="meta">
+    <span id="edge-state" class="status-normal">연결 중</span>
+    <span id="run" class="muted"></span>
+  </div>
+</header>
+
+<main class="grid">
+  <section class="col settings" aria-label="설정">
+    <h2 class="label">SETTINGS</h2>
+
+    <div class="field">
+      <div class="field-name">모델</div>
+      <div id="models" class="choices" role="radiogroup"></div>
+      <div id="model-note" class="note"></div>
+    </div>
+
+    <div class="field">
+      <div class="field-name">판단 방식</div>
+      <label class="row"><input type="radio" name="mode" value="ppo"> PPO 정책</label>
+      <div class="sub">
+        <label for="bandwidth" class="muted">대역폭 입력</label>
+        <select id="bandwidth">
+          <option value="">실측값</option>
+          <option value="10">10 Mbps</option>
+          <option value="50">50 Mbps</option>
+          <option value="100">100 Mbps</option>
+          <option value="300">300 Mbps</option>
+          <option value="1000">1000 Mbps</option>
+        </select>
+      </div>
+      <div class="note">지정한 값은 PPO 판단에만 사용합니다. 실제 통신 속도는 유지됩니다.</div>
+      <label class="row"><input type="radio" name="mode" value="fixed"> 고정 선택지</label>
+      <div class="sub"><select id="fixed-option" aria-label="고정 선택지"></select></div>
+      <button id="apply-mode" type="button">적용</button>
+      <div id="mode-note" class="note"></div>
+    </div>
+
+    <div class="field">
+      <div class="field-name">로그 다운로드</div>
+      <ul class="files">
+        <li><a href="api/v1/export/requests.csv">requests.csv</a> <span class="muted">요청별 엣지 시간</span></li>
+        <li><a href="api/v1/export/decisions.jsonl">decisions.jsonl</a> <span class="muted">결정과 입력값</span></li>
+        <li><a href="api/v1/export/windows.jsonl">windows.jsonl</a> <span class="muted">측정 구간</span></li>
+        <li><a href="api/v1/export/agent.jsonl">agent.jsonl</a> <span class="muted">에이전트 판단</span></li>
+      </ul>
+    </div>
+  </section>
+
+  <section class="col status" aria-label="상태">
+    <h2 class="label">STATUS</h2>
+    <div class="decision">
+      <div class="muted">현재 선택지 (모든 로봇 공통)</div>
+      <div id="decision" class="decision-name">–</div>
+      <div id="decision-meta" class="muted"></div>
+    </div>
+
+    <dl class="metrics">
+      <div><dt>로봇</dt><dd id="m-robots" class="metric">–</dd></div>
+      <div><dt>평균 지연</dt><dd id="m-latency" class="metric">–</dd></div>
+      <div><dt>상향 전송</dt><dd id="m-uplink" class="metric">–</dd></div>
+      <div><dt>측정 대역폭</dt><dd id="m-bw" class="metric">–</dd></div>
+      <div><dt>엣지 대기</dt><dd id="m-queue" class="metric">–</dd></div>
+      <div><dt>엣지 처리</dt><dd id="m-gpu" class="metric">–</dd></div>
+    </dl>
+
+    <figure class="chart">
+      <figcaption>Mean latency (ms), 최근 2분</figcaption>
+      <svg id="chart-latency" role="img" aria-label="평균 지연 추이"></svg>
+    </figure>
+    <figure class="chart">
+      <figcaption>Uplink (Mbps), 최근 2분</figcaption>
+      <svg id="chart-uplink" role="img" aria-label="상향 전송과 측정 대역폭 추이"></svg>
+    </figure>
+
+    <h3 class="sublabel">로봇</h3>
+    <table class="robots">
+      <thead><tr><th>로봇</th><th>종류</th><th>선택지</th><th class="num">지연 (ms)</th><th class="num">상향 (Mbps)</th>
+        <th class="num">처리</th><th class="num">건너뜀</th></tr></thead>
+      <tbody id="robots"></tbody>
+    </table>
+  </section>
+
+  <section class="col history" aria-label="기록">
+    <h2 class="label">DECISIONS</h2>
+    <ol id="history" class="history-list"></ol>
+  </section>
+</main>
+<script src="app.js"></script>
+</body>
+</html>
