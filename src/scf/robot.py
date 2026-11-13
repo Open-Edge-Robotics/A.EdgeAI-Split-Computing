@@ -16,6 +16,8 @@ from __future__ import annotations
 
 import argparse
 import csv
+import json
+import struct
 import queue
 import socket
 import threading
@@ -56,6 +58,23 @@ class Robot:
         self.send_lock = threading.Lock()   # one writer at a time on the socket (frames, reports, probe replies)
         self.state_lock = threading.Lock()  # the current decision; never held while sending
         self.sock: socket.socket | None = None
+        self.ros = None  # (udp socket, address) of the ROS 2 bridge, scf.ros_bridge
+        if a.ros_udp:
+            host, port = a.ros_udp.rsplit(":", 1)
+            self.ros = (socket.socket(socket.AF_INET, socket.SOCK_DGRAM), (host, int(port)))
+
+    def _to_ros(self, model: str, n: int, o, latency: float, result: dict, body: bytes, local_top5):
+        rec = {"robot": self.a.robot, "model": model, "frame": n, "option": o.id, "latency_ms": round(latency, 2)}
+        top5 = result.get("top5") or local_top5
+        if top5:
+            rec["top1"] = top5[0]
+        if result.get("action_shape") and body:
+            rec["action_shape"] = result["action_shape"]
+            rec["action"] = [round(v, 5) for v in struct.unpack(f"<{len(body) // 4}f", body)]
+        try:
+            self.ros[0].sendto(json.dumps(rec).encode(), self.ros[1])
+        except OSError:
+            pass  # the bridge is optional; a missing listener must not stop the robot
 
     # ---- per model state, loaded on first use ----------------------------------------------------
     def _prepare(self, name: str):
@@ -155,6 +174,8 @@ class Robot:
                     raise RuntimeError(f"edge rejected frame {n}: {r['error']}")
                 latency = (t_r - t0) * 1e3
                 result = check(r, label)
+            if self.ros:
+                self._to_ros(model.name, n, o, latency, r, body, out_local)
             pending.append(round(latency, 3))
             writer.writerow([f"{time.time():.6f}", model.name, n, uid, o.id, d["epoch"], f"{robot_ms:.3f}",
                              len(payload) if payload else 0, f"{latency:.3f}", result, drops])
@@ -212,6 +233,8 @@ class Robot:
         finally:
             if self.sock:
                 self.sock.close()
+            if self.ros:
+                self.ros[0].close()
             log.close()
 
 
@@ -234,6 +257,7 @@ def main(argv=None):
     p.add_argument("--gflops", type=float, default=1000.0, help="robot compute (sim units), sent in hello")
     p.add_argument("--report", type=float, default=0.0, help="latency report interval (s); 0 = edge window")
     p.add_argument("--reconnect", action="store_true", help="keep retrying when the edge is not up (operation)")
+    p.add_argument("--ros-udp", default="", help="host:port of scf.ros_bridge; every result is sent there as JSON")
     p.add_argument("--out", default="runs/robots")
     a = p.parse_args(argv)
     if a.fps < 0 or a.duration < 0 or a.limit < 1 or a.timeout <= 0:
