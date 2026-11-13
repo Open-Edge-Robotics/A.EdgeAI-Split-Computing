@@ -211,6 +211,8 @@ class EdgeServer:
                 h, body, nbytes, t_first, t_mid = await wire.read_timed(reader)
                 t_last = time.monotonic()
                 timed = len(body) - wire.TIMED_HEAD
+                if h["type"] == "infer":  # probes are timed on their own below
+                    self.metrics.on_transfer(nbytes, t_first, t_mid, t_last, timed)
                 s.last_seen = t_last
                 kind = h["type"]
                 if kind == "infer":
