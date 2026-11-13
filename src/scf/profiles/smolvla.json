@@ -1,0 +1,32 @@
+{
+  "raw": {
+    "label": "원본 관측 전송",
+    "robot_ms": 0.1,
+    "edge_ms": 155.208,
+    "payload_bytes": 393385
+  },
+  "vision": {
+    "label": "비전 특성",
+    "robot_ms": 40.638,
+    "edge_ms": 148.131,
+    "payload_bytes": 6291626
+  },
+  "prefix": {
+    "label": "프리픽스",
+    "robot_ms": 42.413,
+    "edge_ms": 147.883,
+    "payload_bytes": 491690
+  },
+  "prefix4": {
+    "label": "프리픽스 4비트",
+    "robot_ms": 44.082,
+    "edge_ms": 148.093,
+    "payload_bytes": 61609
+  },
+  "kv": {
+    "label": "KV 캐시",
+    "robot_ms": 177.025,
+    "edge_ms": 133.905,
+    "payload_bytes": 5806249
+  }
+}

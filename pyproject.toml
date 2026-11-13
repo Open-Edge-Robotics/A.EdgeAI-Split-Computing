@@ -17,4 +17,4 @@ vla = ["lerobot[smolvla]==0.4.4", "transformers==4.57.6"]
 where = ["src"]
 
 [tool.setuptools.package-data]
-scf = ["profiles/*.npz"]
+scf = ["profiles/*.json", "profiles/*.npz"]

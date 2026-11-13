@@ -1,6 +1,20 @@
-"""Run robot sessions with supplied model runtimes or replay a validated packet cache."""
+"""Robot runtime (real or virtual), for every model the edge may run (--models).
+
+Real: loads each model's runtime the first time the edge asks for that model, prepares its test inputs once
+(ResNet-50: test images decoded into uint8 224x224 frames; SmolVLA: LIBERO observations from
+runs/cache/smolvla_frames.npz), runs the current option on each frame (everything before the split), sends the
+payload and waits for the result. Virtual: no model; waits the profile's robot time, then sends a real payload
+from a cache made once on the robot (``--make-cache``), so the edge does the real decode and GPU work and the
+Wi-Fi carries real bytes.
+
+Frames are paced at --fps (default: the model's request rate, 30 Hz ResNet-50, 1 Hz SmolVLA). Latest-frame-only:
+while a frame is in flight the robot does not queue new ones, missed ticks are counted as drops (the simulator's
+no-backlog setting). Every measurement window the robot reports its frame latencies to the edge (agent input).
+The robot answers bandwidth probes and, on a model switch, reconnects with the new model.
+"""
 from __future__ import annotations
 
+import argparse
 import csv
 import queue
 import socket
@@ -9,7 +23,20 @@ import time
 from pathlib import Path
 
 from scf import registry, wire
-from scf.cache import read_cache
+from scf.cache import read_cache, write_cache
+
+DEFAULT_DATA = {"resnet50": None, "smolvla": "runs/cache/smolvla_frames.npz"}
+
+
+def make_cache(model_name: str, data: str | None, out: Path, limit: int, device: str):
+    from scf.options import robot_runtime
+
+    model = registry.load(model_name)
+    robot = robot_runtime(model, device)
+    samples = robot.samples(data or DEFAULT_DATA[model_name], limit)
+    write_cache(out, model, robot, samples)
+    print(f"cached {len(samples)} frames for {model.name} in {out}")
+
 
 def check(result: dict, label) -> str:
     """Per-frame correctness when there is a label (ResNet-50 top-1); empty otherwise."""
@@ -18,13 +45,13 @@ def check(result: dict, label) -> str:
     return ""
 
 
+
 class Robot:
-    def __init__(self, a, models: dict[str, registry.Model], robot_runtime):
+    def __init__(self, a):
         self.a = a
-        self.names = list(models)
+        self.names = a.models.split(",")
         self.virtual = a.virtual
-        self.models = models
-        self.robot_runtime = robot_runtime
+        self.models = {name: registry.load(name) for name in self.names}
         self.runtimes, self.inputs, self.caches = {}, {}, {}
         self.send_lock = threading.Lock()   # one writer at a time on the socket (frames, reports, probe replies)
         self.state_lock = threading.Lock()  # the current decision; never held while sending
@@ -39,8 +66,10 @@ class Robot:
             path = Path(self.a.cache.format(model=name))
             self.caches[name] = read_cache(path, self.models[name])
         else:
-            rt = self.robot_runtime(self.models[name], a.device)
-            self.inputs[name] = rt.samples(a.data, a.limit)
+            from scf.options import robot_runtime
+            rt = robot_runtime(self.models[name], a.device)
+            data = a.data if name == "resnet50" else a.frames
+            self.inputs[name] = rt.samples(data or DEFAULT_DATA[name], a.limit)
             self.runtimes[name] = rt
 
     def _send(self, header: dict, body: bytes = b""):
@@ -184,3 +213,42 @@ class Robot:
             if self.sock:
                 self.sock.close()
             log.close()
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--models", "--model", default="smolvla", help="models this robot can run (comma list)")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=5300)
+    p.add_argument("--robot", default="r0")
+    p.add_argument("--virtual", action="store_true")
+    p.add_argument("--cache", default="runs/cache/payloads_{model}.zip", help="virtual payload cache ({model})")
+    p.add_argument("--make-cache", action="store_true", help="build the cache of the first --models model")
+    p.add_argument("--data", default=None, help="image file or folder for ResNet-50")
+    p.add_argument("--frames", default=None, help="SmolVLA observations (npz)")
+    p.add_argument("--limit", type=int, default=16)
+    p.add_argument("--device", default="cpu")
+    p.add_argument("--fps", type=float, default=0.0, help="request rate; 0 = the model's rate")
+    p.add_argument("--duration", type=float, default=0.0, help="seconds; 0 runs until stopped")
+    p.add_argument("--timeout", type=float, default=30.0)
+    p.add_argument("--gflops", type=float, default=1000.0, help="robot compute (sim units), sent in hello")
+    p.add_argument("--report", type=float, default=0.0, help="latency report interval (s); 0 = edge window")
+    p.add_argument("--reconnect", action="store_true", help="keep retrying when the edge is not up (operation)")
+    p.add_argument("--out", default="runs/robots")
+    a = p.parse_args(argv)
+    if a.fps < 0 or a.duration < 0 or a.limit < 1 or a.timeout <= 0:
+        p.error("invalid frame rate, duration, limit or timeout")
+    if not a.robot.isidentifier():
+        p.error("--robot must be an identifier, e.g. r1")
+    if "resnet50" in a.models.split(",") and (a.make_cache or not a.virtual) and not a.data:
+        p.error("--data is required to run the ResNet-50 head")
+    if a.make_cache:
+        name = a.models.split(",")[0]
+        data = a.data if name == "resnet50" else a.frames
+        make_cache(name, data, Path(str(a.cache).format(model=name)), a.limit or 16, a.device)
+        return
+    Robot(a).run()
+
+
+if __name__ == "__main__":
+    main()

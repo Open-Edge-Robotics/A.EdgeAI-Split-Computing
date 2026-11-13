@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 HERE = Path(__file__).parent
+MODELS = ("smolvla",)
 @dataclass(frozen=True)
 class Option:
     id: int
@@ -46,3 +47,15 @@ class Model:
             if ref in (option.id, option.key, option.name):
                 return option
         raise KeyError(f"{self.name}: unknown option {ref!r}")
+
+
+def load(name: str) -> Model:
+    if name not in MODELS:
+        raise KeyError(name)
+    profile = json.loads((HERE / "profiles" / f"{name}.json").read_text())
+    rows = [(key, row["label"], {"kind": key}, row["payload_bytes"])
+            for key, row in profile.items()]
+    options = tuple(Option(i, key, label, spec, profile[key]["robot_ms"],
+                           profile[key]["edge_ms"], size)
+                    for i, (key, label, spec, size) in enumerate(rows))
+    return Model(name, options, request_hz=1, max_robots=6)

@@ -5,6 +5,7 @@ overrides its input. A fixed decision persists until PPO is re-enabled.
 """
 from __future__ import annotations
 
+import argparse
 import asyncio
 import collections
 import csv
@@ -65,14 +66,16 @@ class Job:
 
 
 class EdgeServer:
-    def __init__(self, models: dict[str, registry.Model], runtimes: dict, out: Path, decoders: int = 4,
+    def __init__(self, models: list[str], out: Path, device: str = "cpu", decoders: int = 4,
                  initial: dict | None = None, policies: Path = POLICIES):
-        self.models = models
+        from scf.options import edge_runtime
+
+        self.models = {m: registry.load(m) for m in models}
         self.agent = Agent(self.models, policies)
-        self.runtimes = runtimes
+        self.runtimes = {m: edge_runtime(self.models[m], device) for m in models}
         self.initial = {m: self.models[m].option((initial or {}).get(m, 0)).id for m in models}
-        self.model = self.models[next(iter(models))]
-        self.runtime = self.runtimes[next(iter(models))]
+        self.model = self.models[models[0]]
+        self.runtime = self.runtimes[models[0]]
         self.out = out
         out.mkdir(parents=True, exist_ok=True)
         self.sessions: dict[str, Session] = {}
@@ -496,3 +499,33 @@ class EdgeServer:
         self.worker.join(timeout=5)
         for f in (self._req_log, self._dec_log, self._win_log, self._agent_log):
             f.close()
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--models", "--model", default="smolvla", help="comma list, the first is active at start")
+    p.add_argument("--host", default="127.0.0.1")
+    p.add_argument("--port", type=int, default=5300)
+    p.add_argument("--http", type=int, default=5301)
+    p.add_argument("--device", default="cpu")
+    p.add_argument("--initial", default="0", help="initial option of the first model (id/key/name), or "
+                                                  "model=option,... for several")
+    p.add_argument("--control", choices=("ppo", "fixed"), default="ppo")
+    p.add_argument("--policies", type=Path, default=POLICIES, help="directory of exported PPO actors")
+    p.add_argument("--bandwidth-mbps", type=float, help="override the agent input without changing the link")
+    p.add_argument("--out", type=Path, default=Path("runs") / time.strftime("%Y%m%d-%H%M%S"))
+    a = p.parse_args(argv)
+    models = a.models.split(",")
+    initial = dict(kv.split("=", 1) for kv in a.initial.split(",")) if "=" in a.initial else {models[0]: a.initial}
+    if a.bandwidth_mbps is not None and not 0 < a.bandwidth_mbps < math.inf:
+        p.error("--bandwidth-mbps must be positive")
+    server = EdgeServer(models, a.out, a.device, initial=initial, policies=a.policies)
+    if a.control == "fixed":
+        server.control = {"mode": "fixed", "option": server.decision["option"]}
+    else:
+        server.control["bandwidth_mbps"] = a.bandwidth_mbps
+    asyncio.run(server.serve(a.host, a.port, a.http))
+
+
+if __name__ == "__main__":
+    main()

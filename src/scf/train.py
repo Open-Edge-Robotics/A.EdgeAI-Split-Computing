@@ -1,4 +1,5 @@
 """Train a discrete PPO controller from a shared-link, single-worker latency model."""
+import argparse
 from pathlib import Path
 
 import gymnasium as gym
@@ -83,15 +84,22 @@ def export(controller, model, out, seed, samples):
     print(f"Exported {path}, verified {len(samples)} decisions")
 
 
-def train(model: registry.Model, out: Path, seed: int = 0, steps: int = 65536):
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--model", choices=registry.MODELS, default="smolvla")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--steps", type=int, default=65536)
+    p.add_argument("--out", type=Path, default=Path("runs/policies"))
+    a = p.parse_args()
     torch.set_num_threads(1)
+    model = registry.load(a.model)
     env = SplitEnv(model)
     check_env(env)
-    controller = PPO("MlpPolicy", env, seed=seed, device="cpu", gamma=0.90, n_steps=1024,
+    controller = PPO("MlpPolicy", env, seed=a.seed, device="cpu", gamma=0.90, n_steps=1024,
                      batch_size=128, n_epochs=6, learning_rate=0.001,
                      policy_kwargs={"net_arch": [64, 64], "activation_fn": torch.nn.Tanh})
-    controller.learn(total_timesteps=steps)
-    obs, _ = env.reset(seed=seed + 1)
+    controller.learn(total_timesteps=a.steps)
+    obs, _ = env.reset(seed=a.seed + 1)
     samples = []
     for _ in range(256):
         samples.append(obs)
@@ -99,4 +107,8 @@ def train(model: registry.Model, out: Path, seed: int = 0, steps: int = 65536):
         obs, _, _, done, _ = env.step(action.item())
         if done:
             obs, _ = env.reset()
-    export(controller, model, out, seed, samples)
+    export(controller, model, a.out, a.seed, samples)
+
+
+if __name__ == "__main__":
+    main()
