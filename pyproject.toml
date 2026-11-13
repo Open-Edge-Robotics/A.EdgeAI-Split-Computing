@@ -11,6 +11,10 @@ dependencies = ["numpy>=1.23"]
 [project.optional-dependencies]
 runtime = ["torch>=2.0", "torchvision>=0.15", "Pillow>=9"]
 train = ["stable-baselines3>=2.4,<3", "gymnasium>=0.29,<2"]
+vla = ["lerobot[smolvla]==0.4.4", "transformers==4.57.6"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+scf = ["profiles/*.npz"]
