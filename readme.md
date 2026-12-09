@@ -1,8 +1,6 @@
 A.EdgeAI-Split-Computing
 ========================
 
-![System Architecture](docs/system_architecture.png)
-
 A.EdgeAI-Split-Computing runs the first stages of a neural network on a robot and sends the intermediate feature map to an edge server for the remaining stages.
 
 Quantized ResNet-50
@@ -41,7 +39,3 @@ The [NumPy codec](src/scf/quantization.py) accepts floating-point arrays in NCHW
 Sizes include the 24-byte packet header and, for quantized packets, the channel ranges. HTTP overhead is excluded. For comparison, the uncompressed RGB input takes 150,528 bytes. Quantization can change the prediction.
 
 Run `python -m unittest discover -s tests -v` after installing the demo dependencies. The tests use randomly initialized weights and run offline.
-
-Earlier robot demo
-------------------
-[![Video Label](http://img.youtube.com/vi/T0tR0FPEdmw/0.jpg)](https://youtu.be/T0tR0FPEdmw)
