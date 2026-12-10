@@ -510,7 +510,7 @@ class EdgeServer:
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--models", "--model", default="smolvla", help="comma list, the first is active at start")
+    p.add_argument("--models", "--model", default="resnet50", help="comma list, the first is active at start")
     p.add_argument("--host", default="127.0.0.1")
     p.add_argument("--port", type=int, default=5300)
     p.add_argument("--http", type=int, default=5301)

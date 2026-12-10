@@ -6,15 +6,7 @@ from torch import nn
 from torchvision.models.resnet import ResNet
 
 from scf.quantization import decode_features, encode_features
-
-
-# Single 224 x 224 image. SPk is the output of layerk.
-FEATURE_SHAPES = {
-    1: (1, 256, 56, 56),
-    2: (1, 512, 28, 28),
-    3: (1, 1024, 14, 14),
-    4: (1, 2048, 7, 7),
-}
+from scf.registry import FEATURE_SHAPES
 
 
 def split_resnet50(model: ResNet, split: int) -> tuple[nn.Sequential, nn.Sequential]:

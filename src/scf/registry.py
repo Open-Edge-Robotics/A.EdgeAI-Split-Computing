@@ -6,8 +6,19 @@ import json
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
+from scf.quantization import packet_size
+
 HERE = Path(__file__).parent
-MODELS = ("smolvla",)
+FRAME_SHAPE = (224, 224, 3)
+FEATURE_SHAPES = {
+    1: (1, 256, 56, 56),
+    2: (1, 512, 28, 28),
+    3: (1, 1024, 14, 14),
+    4: (1, 2048, 7, 7),
+}
+MODELS = ("resnet50", "smolvla")
+
+
 @dataclass(frozen=True)
 class Option:
     id: int
@@ -49,13 +60,29 @@ class Model:
         raise KeyError(f"{self.name}: unknown option {ref!r}")
 
 
+def resnet_options():
+    yield "local", "로컬 실행", {"kind": "local"}, 0
+    yield "raw", "원본 전송", {"kind": "raw"}, 224 * 224 * 3
+    for sp, shape in FEATURE_SHAPES.items():
+        for bits in (32, 8, 4, 2):
+            mode = "fp32" if bits == 32 else f"q{bits}"
+            label = "FP32" if bits == 32 else f"{bits}비트"
+            spec = {"kind": "fmq1", "sp": sp, "bits": bits}
+            yield f"sp{sp}_{mode}", f"SP{sp} {label}", spec, packet_size(shape, bits)
+
+
 def load(name: str) -> Model:
     if name not in MODELS:
         raise KeyError(name)
     profile = json.loads((HERE / "profiles" / f"{name}.json").read_text())
-    rows = [(key, row["label"], {"kind": key}, row["payload_bytes"])
-            for key, row in profile.items()]
+    if name == "resnet50":
+        rows = list(resnet_options())
+    else:
+        rows = [(key, row["label"], {"kind": key}, row["payload_bytes"])
+                for key, row in profile.items()]
     options = tuple(Option(i, key, label, spec, profile[key]["robot_ms"],
                            profile[key]["edge_ms"], size)
                     for i, (key, label, spec, size) in enumerate(rows))
+    if name == "resnet50":
+        return Model(name, options, request_hz=30, max_robots=10)
     return Model(name, options, request_hz=1, max_robots=6)

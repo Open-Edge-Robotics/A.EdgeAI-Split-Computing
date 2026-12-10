@@ -86,7 +86,7 @@ def export(controller, model, out, seed, samples):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--model", choices=registry.MODELS, default="smolvla")
+    p.add_argument("--model", choices=registry.MODELS, default="resnet50")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--steps", type=int, default=65536)
     p.add_argument("--out", type=Path, default=Path("runs/policies"))
