@@ -18,4 +18,4 @@ demo = ["torch>=2.0", "torchvision>=0.15", "Pillow>=9", "fastapi>=0.100", "uvico
 where = ["src"]
 
 [tool.setuptools.package-data]
-scf = ["profiles/*.json", "profiles/*.npz", "ui/*"]
+scf = ["profiles/*.json", "profiles/*.npz", "policies/*.npz", "ui/*"]
