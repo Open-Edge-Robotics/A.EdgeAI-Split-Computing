@@ -34,3 +34,16 @@ class PolicyTests(unittest.TestCase):
             self.assertEqual(slow["inputs"]["bandwidth_source"], "probe")
             self.assertLess(model.option(slow["option"]).payload_bytes,
                             model.option(fast["option"]).payload_bytes)
+
+    def test_split_only_maps_actor_indices_to_public_keys(self):
+        model = load("resnet50")
+        agent = Agent({model.name: model})
+        window = {"robots": 2, "t": 1, "queued_ms": 0, "decision": 0}
+        picked = set()
+        for rate in (5, 100, 1000):
+            d = agent.decide(model, window, override=rate, split_only=True)
+            option = model.option(d["option"])
+            self.assertEqual(option.spec["kind"], "fmq1")
+            picked.add(option.key)
+            window["decision"] = option.id
+        self.assertGreater(len(picked), 1)

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 from scf.quantization import packet_size
@@ -86,3 +86,12 @@ def load(name: str) -> Model:
     if name == "resnet50":
         return Model(name, options, request_hz=30, max_robots=10)
     return Model(name, options, request_hz=1, max_robots=6)
+
+
+def split_profile(model: Model) -> Model:
+    """Build the action space for a deployment that must split every frame."""
+    if model.name != "resnet50":
+        raise ValueError("split-only mode requires ResNet-50")
+    splits = [o for o in model.options if o.spec["kind"] == "fmq1"]
+    return replace(model, name="resnet50_split",
+                   options=tuple(replace(o, id=i) for i, o in enumerate(splits)))

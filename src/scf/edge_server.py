@@ -278,13 +278,22 @@ class EdgeServer:
         self._dec_log.flush()
         self.publish("decision", self.decision)
 
+    @property
+    def can_split_only(self):
+        return self.model.name == "resnet50" and self.agent.split is not None
+
     async def set_control(self, body: dict) -> dict:
         mode = body.get("mode")
         if mode == "ppo":
             bw = body.get("bandwidth_mbps")
             if bw is not None and (type(bw) not in (float, int) or not 0 < bw < math.inf):
                 raise ValueError("bandwidth_mbps must be positive or null")
-            self.control = {"mode": "ppo", "bandwidth_mbps": bw}
+            split_only = body.get("split_only", False)
+            if type(split_only) is not bool:
+                raise ValueError("split_only must be a boolean")
+            if split_only and not self.can_split_only:
+                raise ValueError("no split-only policy for this model")
+            self.control = {"mode": "ppo", "bandwidth_mbps": bw, "split_only": split_only}
         elif mode == "fixed":
             o = self.model.option(body["option"])
             await self.set_decision(o.id, "fixed")
@@ -320,6 +329,8 @@ class EdgeServer:
             self._log_decision()
             if self.control["mode"] == "fixed":
                 self.control = {"mode": "fixed", "option": self.initial[name]}
+            elif not self.can_split_only:
+                self.control["split_only"] = False
             self.publish("model", {"model": name})
         finally:
             self.switching = False
@@ -341,7 +352,7 @@ class EdgeServer:
             "options": [{"id": x.id, "key": x.key, "name": x.name, "uplink_mb": x.uplink_mb, "robot_ms": x.robot_ms,
                          "edge_ms": x.edge_ms, "payload_bytes": x.payload_bytes} for x in self.model.options],
             "request_hz": self.model.request_hz, "max_robots": self.model.max_robots,
-            "policy": self.agent.actors[m].name, "started": self.started,
+            "split_only_available": self.can_split_only, "started": self.started,
         }
 
     # ---- HTTP ------------------------------------------------------------------------------
@@ -456,7 +467,8 @@ class EdgeServer:
             self._req_log.flush()
             self.publish("window", w)
             if self.control["mode"] == "ppo" and self.sessions:
-                decision = self.agent.decide(self.model, w, self.control["bandwidth_mbps"])
+                decision = self.agent.decide(self.model, w, self.control["bandwidth_mbps"],
+                                             self.control.get("split_only", False))
                 self._agent_log.write(json.dumps(decision) + "\n")
                 self._agent_log.flush()
                 await self.set_decision(decision["option"], decision["source"], decision["inputs"])
@@ -536,6 +548,7 @@ def main(argv=None):
     p.add_argument("--initial", default="0", help="initial option of the first model (id/key/name), or "
                                                   "model=option,... for several")
     p.add_argument("--control", choices=("ppo", "fixed"), default="ppo")
+    p.add_argument("--split-only", action="store_true", help="PPO selects a ResNet split and bit width")
     p.add_argument("--policies", type=Path, default=POLICIES, help="directory of exported PPO actors")
     p.add_argument("--bandwidth-mbps", type=float, help="override the agent input without changing the link")
     p.add_argument("--out", type=Path, default=Path("runs") / time.strftime("%Y%m%d-%H%M%S"))
@@ -544,11 +557,19 @@ def main(argv=None):
     initial = dict(kv.split("=", 1) for kv in a.initial.split(",")) if "=" in a.initial else {models[0]: a.initial}
     if a.bandwidth_mbps is not None and not 0 < a.bandwidth_mbps < math.inf:
         p.error("--bandwidth-mbps must be positive")
+    if a.split_only:
+        if (a.control != "ppo" or models[0] != "resnet50"
+                or not (a.policies / "resnet50_split.npz").exists()):
+            p.error("--split-only needs the ResNet split-only actor and PPO mode")
+        if a.initial == "0":
+            initial["resnet50"] = "sp2_q4"
+        if registry.load("resnet50").option(initial.get("resnet50", 0)).spec["kind"] != "fmq1":
+            p.error("--split-only needs an initial feature option")
     server = EdgeServer(models, a.out, a.device, initial=initial, policies=a.policies)
     if a.control == "fixed":
         server.control = {"mode": "fixed", "option": server.decision["option"]}
     else:
-        server.control["bandwidth_mbps"] = a.bandwidth_mbps
+        server.control.update(bandwidth_mbps=a.bandwidth_mbps, split_only=a.split_only)
     asyncio.run(server.serve(a.host, a.port, a.http))
 
 

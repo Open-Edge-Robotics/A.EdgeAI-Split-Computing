@@ -87,12 +87,15 @@ def export(controller, model, out, seed, samples):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--model", choices=registry.MODELS, default="resnet50")
+    p.add_argument("--split-only", action="store_true", help="train on the 16 ResNet feature options")
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--steps", type=int, default=65536)
     p.add_argument("--out", type=Path, default=Path("runs/policies"))
     a = p.parse_args()
     torch.set_num_threads(1)
     model = registry.load(a.model)
+    if a.split_only:
+        model = registry.split_profile(model)
     env = SplitEnv(model)
     check_env(env)
     controller = PPO("MlpPolicy", env, seed=a.seed, device="cpu", gamma=0.90, n_steps=1024,
