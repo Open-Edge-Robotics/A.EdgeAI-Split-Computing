@@ -237,7 +237,7 @@ class EdgeServer:
                     s.frames += len(lat)
                     s.drops = int(h.get("drops", s.drops))
                     if lat and h.get("option") is not None:
-                        s.option, s.epoch = h["option"], h.get("epoch")
+                        s.option, s.epoch = self.model.option(h["option"]).id, h.get("epoch")
                 elif kind == "probe_ack":
                     sent = self.probe_wait.pop(h.get("id"), None)
                     with self.metrics.lock:
@@ -484,28 +484,46 @@ class EdgeServer:
     async def serve(self, host: str, port: int, http_port: int):
         self.loop = asyncio.get_running_loop()
         self.worker.start()
-        robots = await asyncio.start_server(self.handle_robot, host, port, limit=1 << 20)
-        http = await asyncio.start_server(self.handle_http, host, http_port)
+        connections = set()
+
+        def track(handler):
+            async def connected(reader, writer):
+                connections.add(writer)
+                try:
+                    await handler(reader, writer)
+                finally:
+                    connections.discard(writer)
+                    writer.close()
+            return connected
+
+        robots = await asyncio.start_server(track(self.handle_robot), host, port, limit=1 << 20)
+        http = await asyncio.start_server(track(self.handle_http), host, http_port)
         print(f"edge: {list(self.models)} (active {self.model.name}), robots on {host}:{port}, "
               f"HTTP on {host}:{http_port}, logs {self.out}", flush=True)
         stop = asyncio.Event()
         for sig in (signal.SIGINT, signal.SIGTERM):
             self.loop.add_signal_handler(sig, stop.set)
-        tasks = [asyncio.create_task(t) for t in (robots.serve_forever(), http.serve_forever(), self.windows(),
-                                                    self.probes())]
-        await stop.wait()
-        for t in tasks:
-            t.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        for session in list(self.sessions.values()):
-            session.writer.close()
-        robots.close()
-        http.close()
-        self.decoder.shutdown(wait=True)
-        self.jobs.put(None)
-        self.worker.join(timeout=5)
-        for f in (self._req_log, self._dec_log, self._win_log, self._agent_log):
-            f.close()
+        # start_server already accepts connections. Close clients first so a
+        # long-lived robot or dashboard stream cannot stall wait_closed().
+        tasks = [asyncio.create_task(t) for t in (self.windows(), self.probes(), stop.wait())]
+        try:
+            done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                task.result()
+        finally:
+            robots.close()
+            http.close()
+            for writer in list(connections):
+                writer.close()
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            await asyncio.gather(robots.wait_closed(), http.wait_closed())
+            self.decoder.shutdown(wait=True)
+            self.jobs.put(None)
+            await asyncio.to_thread(self.worker.join)
+            for f in (self._req_log, self._dec_log, self._win_log, self._agent_log):
+                f.close()
 
 
 def main(argv=None):
