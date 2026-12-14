@@ -43,7 +43,7 @@
       <div class="note">지정한 값은 PPO 판단에만 사용합니다. 실제 통신 속도는 유지됩니다.</div>
       <label class="row"><input type="radio" name="mode" value="fixed"> 고정 선택지</label>
       <div class="sub"><select id="fixed-option" aria-label="고정 선택지"></select></div>
-      <button id="apply-mode" type="button">적용</button>
+      <button id="apply-mode" type="button" disabled>적용</button>
       <div id="mode-note" class="note"></div>
     </div>
 
@@ -74,13 +74,14 @@
       <div><dt>엣지 대기</dt><dd id="m-queue" class="metric">–</dd></div>
       <div><dt>엣지 처리</dt><dd id="m-gpu" class="metric">–</dd></div>
     </dl>
+    <div class="status-warning" id="latency-warning" hidden></div>
 
     <figure class="chart">
-      <figcaption>Mean latency (ms), 최근 2분</figcaption>
+      <figcaption>평균 지연 (ms), 최근 2분</figcaption>
       <svg id="chart-latency" role="img" aria-label="평균 지연 추이"></svg>
     </figure>
     <figure class="chart">
-      <figcaption>Uplink (Mbps), 최근 2분</figcaption>
+      <figcaption>상향 전송 (Mbps), 최근 2분</figcaption>
       <svg id="chart-uplink" role="img" aria-label="상향 전송과 측정 대역폭 추이"></svg>
     </figure>
 

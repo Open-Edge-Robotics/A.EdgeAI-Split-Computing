@@ -16,13 +16,14 @@ const optName = (id) => (S && S.options[id] ? S.options[id].name : `선택지 ${
 function source(src) {
   if (!src) return "";
   if (src.startsWith("ppo:")) { const m = src.match(/seed(\d+)/); return `${src.includes("_split_") ? "분할 전용 PPO" : "PPO 정책"}${m ? ` (시드 ${m[1]})` : ""}`; }
-  return { initial: "시작값", "model switch": "모델 전환" }[src] || `고정 (${src})`;
+  return { initial: "시작값", fixed: "고정 선택", http: "API 고정 선택", "model switch": "모델 전환" }[src] || `고정 (${src})`;
 }
 function setState(el, level, text) { el.className = `status-${level}`; el.textContent = text; }
 function deadline() { return S ? 1000 / S.request_hz : null; }
 
 // ---- settings --------------------------------------------------------------------------------------
 function renderSettings() {
+  $("apply-mode").disabled = S.switching;
   const box = $("models");
   if (box.dataset.models !== S.models.join(",")) {
     box.dataset.models = S.models.join(",");
@@ -69,14 +70,16 @@ $("apply-mode").addEventListener("click", async () => {
 // ---- status ----------------------------------------------------------------------------------------
 function renderStatus(windows) {
   const d = S.decision, w = S.window || {};
-  $("decision").textContent = `${d.option} ${optName(d.option)}`;
+  $("decision").textContent = optName(d.option);
   $("decision-meta").textContent = `결정 ${d.epoch}번 · ${source(d.source)}`;
   const real = S.robots.filter((r) => !r.virtual).length;
   $("m-robots").innerHTML = `${S.robots.length}<span class="unit">대</span> <span class="src">실제 ${real} · 가상 ${S.robots.length - real}</span>`;
   const lim = deadline();
   const lat = w.latency_ms;
   const warn = lat !== null && lat !== undefined && lim && lat > lim;
-  $("m-latency").innerHTML = `${fmt(lat)}<span class="unit"> ms</span>` + (warn ? ` <span class="status-warning">경고 · 요청 주기 ${fmt(lim, 0)} ms 초과</span>` : "");
+  $("m-latency").innerHTML = `${fmt(lat)}<span class="unit"> ms</span>`;
+  $("latency-warning").hidden = !warn;
+  $("latency-warning").textContent = `평균 지연이 모델의 기준 주기 ${fmt(lim, 0)} ms를 초과했습니다.`;
   $("m-uplink").innerHTML = `${fmt(w.uplink_mbps)}<span class="unit"> Mbps</span>`;
   const bw = S.bandwidth || {};
   const src = { traffic: "트래픽", probe: "프로브", none: "없음" }[bw.source] || bw.source;
@@ -104,13 +107,25 @@ function chart(svg, ws, series, ref) {
   let out = "";
   for (let v = 0; v <= ymax + 1e-9; v += step) out += `<line class="grid-line" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${+v.toFixed(2)}</text>`;
   for (let i = 1; i < pts.length; i++) if (pts[i].decision !== pts[i - 1].decision) out += `<line class="switch" x1="${x(pts[i].t)}" x2="${x(pts[i].t)}" y1="${T}" y2="${H - B}"/>`;
-  if (ref) out += `<line class="ref" x1="${L}" x2="${W - R}" y1="${y(ref.y)}" y2="${y(ref.y)}"/><text x="${W - R + 6}" y="${y(ref.y) + 4}">${ref.label}</text>`;
+  const labels = [];
+  if (ref) {
+    labels.push({ y: y(ref.y), label: ref.label, cls: "" });
+    out += `<line class="ref" x1="${L}" x2="${W - R}" y1="${y(ref.y)}" y2="${y(ref.y)}"/>`;
+  }
   for (const s of series) {
     const p = pts.filter((w) => w[s.key] != null);
     if (!p.length) continue;
     out += `<polyline class="${s.cls}" points="${p.map((w) => `${x(w.t).toFixed(1)},${y(w[s.key]).toFixed(1)}`).join(" ")}"/>`;
     const last = p[p.length - 1];
-    out += `<text class="${s.cls === "main" ? "lbl-main" : ""}" x="${W - R + 6}" y="${y(last[s.key]) + 4}">${s.label}</text>`;
+    labels.push({ y: y(last[s.key]), label: s.label, cls: s.cls === "main" ? "lbl-main" : "" });
+  }
+  labels.sort((a, b) => a.y - b.y);
+  if (labels.length === 2 && labels[1].y - labels[0].y < 16) {
+    labels[0].y = Math.min(labels[0].y, H - B - 16);
+    labels[1].y = labels[0].y + 16;
+  }
+  for (const label of labels) {
+    out += `<text class="${label.cls}" x="${W - R + 6}" y="${label.y + 4}">${label.label}</text>`;
   }
   out += `<polyline class="axis" points="${L},${T} ${L},${H - B} ${W - R},${H - B}"/>`;
   for (const s of [120, 90, 60, 30, 0]) out += `<text x="${x(now - s)}" y="${H - 6}" text-anchor="middle">${s ? `-${s} s` : "지금"}</text>`;
@@ -146,7 +161,10 @@ async function poll() {
     renderStatus(windows);
     renderHistory(hist);
   } catch (e) {
-    if (Date.now() - lastOk > 3000) setState($("edge-state"), "error", "오류 · 엣지 응답 없음");
+    if (Date.now() - lastOk > 3000) {
+      setState($("edge-state"), "error", "오류 · 엣지 응답 없음");
+      $("apply-mode").disabled = true;
+    }
   }
 }
 poll();
