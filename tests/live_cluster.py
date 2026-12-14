@@ -10,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import urllib.error
 import urllib.request
 from contextlib import ExitStack
 from pathlib import Path
@@ -79,6 +80,19 @@ def run(image):
         for bw, key in ((5, "local"), (1000, "raw")):
             request("api/v1/control", {"mode": "ppo", "bandwidth_mbps": bw})
             wait_for(lambda: applied(key, "ppo"))
+        # The split-only policy chooses both the cut and quantization level.
+        def split_key():
+            s = status()
+            d = s["decision"]
+            key = s["options"][d["option"]]["key"]
+            if "resnet50_split" in d["source"] and key.startswith("sp") and applied(key, "ppo"):
+                return key
+
+        request("api/v1/control", {"mode": "ppo", "bandwidth_mbps": 5, "split_only": True})
+        slow = wait_for(split_key)
+        request("api/v1/control", {"mode": "ppo", "bandwidth_mbps": 1000, "split_only": True})
+        wait_for(lambda: split_key() not in (None, slow))
+        print(f"Split-only PPO changed from {slow} to {split_key()}")
         request("api/v1/control", {"mode": "ppo"})
         wait_for(lambda: b'"bandwidth_source": "probe"' in request("api/v1/export/agent.jsonl")
                  or b'"bandwidth_source": "traffic"' in request("api/v1/export/agent.jsonl"))
