@@ -1,6 +1,3 @@
-/* Operation screen in the Quiet v0.10 dashboard rules (brand/junho-jeong/v0.10/DESIGN_GUIDE.md 5장, tokens.css):
-   white, neutral, left-aligned; sections by space and thin rules, no cards or shadows; title Regular;
-   the one status colour only for errors, warnings by black corner brackets; tabular numbers. */
 :root {
   --paper: #FFFFFF; --ink: #161616; --muted: #686868; --rule: #AEAEAE; --rule-faint: #D1D1D1; --fill-subtle: #F3F3F3;
   --status: #B42318;
@@ -99,3 +96,11 @@ table.robots { width: 100%; border-collapse: collapse; font-size: 13px; }
 }
 .status-warning { --c: var(--ink); }
 .status-error { --c: var(--status); }
+
+[hidden] { display: none; }
+.sub select { min-width: 0; max-width: 100%; }
+@media (max-width: 540px) {
+  body { padding: 12px; }
+  .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .robots { display: block; overflow-x: auto; }
+}

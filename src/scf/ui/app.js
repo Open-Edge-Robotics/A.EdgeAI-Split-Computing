@@ -15,7 +15,7 @@ const fmt = (v, d = 1) => (v === null || v === undefined || Number.isNaN(v) ? "�
 const optName = (id) => (S && S.options[id] ? S.options[id].name : `선택지 ${id}`);
 function source(src) {
   if (!src) return "";
-  if (src.startsWith("ppo:")) { const m = src.match(/seed(\d+)/); return `PPO 정책${m ? ` (시드 ${m[1]})` : ""}`; }
+  if (src.startsWith("ppo:")) { const m = src.match(/seed(\d+)/); return `${src.includes("_split_") ? "분할 전용 PPO" : "PPO 정책"}${m ? ` (시드 ${m[1]})` : ""}`; }
   return { initial: "시작값", "model switch": "모델 전환" }[src] || `고정 (${src})`;
 }
 function setState(el, level, text) { el.className = `status-${level}`; el.textContent = text; }
@@ -37,7 +37,9 @@ function renderSettings() {
     sel.innerHTML = S.options.map((o) => `<option value="${o.id}">${o.id} ${o.name} · ${fmt(o.uplink_mb, 3)} MB</option>`).join("");
     editing = false;
   }
+  $("split-row").hidden = !S.split_only_available;
   if (!editing) {
+    $("split-only").checked = Boolean(S.control.split_only);
     document.querySelectorAll("input[name=mode]").forEach((i) => { i.checked = i.value === S.control.mode; });
     if (S.control.mode === "ppo") {
       const bw = $("bandwidth"), value = String(S.control.bandwidth_mbps ?? "");
@@ -53,11 +55,13 @@ async function switchModel(m) {
   catch (e) { $("model-note").textContent = `전환 실패: ${e.message}`; }
   poll();
 }
-["bandwidth", "fixed-option"].forEach((id) => $(id).addEventListener("change", () => { editing = true; }));
+["bandwidth", "split-only", "fixed-option"].forEach((id) => $(id).addEventListener("change", () => { editing = true; }));
 document.querySelectorAll("input[name=mode]").forEach((i) => i.addEventListener("change", () => { editing = true; }));
 $("apply-mode").addEventListener("click", async () => {
   const mode = document.querySelector("input[name=mode]:checked")?.value;
-  const body = mode === "ppo" ? { mode, bandwidth_mbps: Number($("bandwidth").value) || null } : { mode: "fixed", option: Number($("fixed-option").value), source: "fixed:ui" };
+  const body = mode === "ppo"
+    ? { mode, bandwidth_mbps: Number($("bandwidth").value) || null, split_only: S.split_only_available && $("split-only").checked }
+    : { mode: "fixed", option: Number($("fixed-option").value) };
   try { await api("api/v1/control", body); $("mode-note").textContent = ""; editing = false; }
   catch (e) { $("mode-note").textContent = `적용 실패: ${e.message}`; }
   poll();
